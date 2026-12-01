@@ -40,6 +40,11 @@ build-backend = "hatchling.build"
 packages = ["afterset"]
 
 [tool.hatch.build.targets.sdist]
+exclude = [
+    "/docs/maintainers/conversation-implementation-plan.md",
+    "/docs/maintainers/conversation-improvement-plan.md",
+    "/docs/maintainers/skill-routing-plan.md",
+]
 include = [
     "/afterset", "/plugin", "/examples", "/scripts", "/tests", "/docs",
     "/.github", "/.agents", "/.claude-plugin", "/.dockerignore", "/.gitignore", "/.python-version", "/.env.example",

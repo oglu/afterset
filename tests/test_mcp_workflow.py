@@ -47,6 +47,9 @@ def test_review_resume_convert_replace_and_compare_through_mcp(tmp_path):
                         'load': {'kg': 12, 'basis': 'total_external'},
                         'provenance': {'load': {'source': 'user', 'text': 'Synthetic report', 'note_ids': [note['note_id']]}}}]}]}
                 exposed = {tool.name: tool for tool in (await session.list_tools()).tools}
+                assert exposed['propose_workout'].description == 'Create a structured workout draft for review.'
+                assert '"kg":12' in exposed['propose_workout'].inputSchema['properties']['workout']['description']
+                assert 'schema_version' in exposed['propose_workout'].inputSchema['properties']['workout']['description']
                 from afterset.server import create_server
                 typed = create_server()._tool_manager.get_tool('propose_workout').parameters
                 malformed = copy.deepcopy(legacy)
@@ -231,6 +234,7 @@ def test_uncertain_conversion_failure_is_private():
     ('Changed field measured.power_watts requires known provenance', True),
     ('Changed field reported.pace_seconds_per_500m requires known provenance', True),
     ('Existing provenance for reported.speed_meters_per_second cannot be removed or downgraded', True),
+    ('Existing provenance for private.secret cannot be removed or downgraded', False),
     ('Changed field private.secret requires known provenance', False),
 ])
 def test_domain_diagnostics_recognize_only_schema_fields(message, rejected):
@@ -255,4 +259,65 @@ def test_domain_diagnostics_recognize_only_schema_fields(message, rejected):
         else:
             assert 'Could not confirm' in str(error.value)
             assert 'private.secret' not in str(error.value)
+    asyncio.run(run())
+
+
+def test_reused_watch_effort_rejects_missing_provenance_then_repairs(tmp_path):
+    """A retained watch interval remains auditable through a shared circuit edit."""
+    from scripts.conversation_eval.fixtures import initialize_fixture
+
+    fixture = tmp_path / 'fixture'
+    initialize_fixture(fixture, 'fresh')
+    path = fixture / 'training.db'
+
+    async def run():
+        params = StdioServerParameters(command=sys.executable, args=['-m', 'afterset.server'],
+            env={**os.environ, 'AFTERSET_DB': str(path), 'AFTERSET_CONTEXT_DB': str(tmp_path / 'context.db')})
+        async with stdio_client(params) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                async def call(name, args):
+                    result = await session.call_tool(name, args)
+                    assert not result.isError, result.content
+                    return result.structuredContent
+                note = await call('save_session_note', {'activity_id': 4101, 'note': 'Synthetic circuit: 10 squats and 8 rows.'})
+                before = await call('get_workout', {'activity_id': 4101, 'target_schema_version': 3})
+                source_block = before['workout']['blocks'][0]
+                source_effort = source_block['efforts'][0]
+                original_recording = source_effort['provenance']['recording']
+                evidence = {'source': 'user', 'text': 'Synthetic report', 'note_ids': [note['note_id']]}
+                def effort(eid, name, reps):
+                    return {'id': eid, 'exercise': name, 'kind': 'working', 'reps': reps,
+                            'segments': [{'activity_id': 4101, 'index': 0}], 'evidence': 'Synthetic report',
+                            'provenance': {field: evidence for field in ('exercise', 'kind', 'reps', 'segments')}}
+                workout = {'schema_version': 3, 'source_activity_ids': [4101], 'blocks': [{
+                    'id': source_block['id'], 'kind': 'circuit', 'label': 'Synthetic circuit', 'evidence': evidence,
+                    'efforts': [effort(source_effort['id'], 'Synthetic squat', 10),
+                                effort('synthetic-row', 'Synthetic row', 8)]}]}
+                args = {'activity_id': 4101, 'note_id': note['note_id'], 'workout': workout,
+                        'explanation': 'Synthetic reconstruction', 'expected_revision': 0,
+                        'request_key': 'missing-watch-provenance'}
+                rejected = await session.call_tool('propose_workout', args)
+                assert rejected.isError and 'Existing provenance for recording cannot be removed' in str(rejected.content)
+                assert 'this request created no draft' in str(rejected.content)
+                assert note['note_id'] not in str(rejected.content) and 'Synthetic report' not in str(rejected.content)
+                assert (await call('list_workout_proposals', {'activity_id': 4101}))['total'] == 0
+                assert (await call('get_workout', {'activity_id': 4101}))['revision'] == 0
+                workout['blocks'][0]['efforts'][0]['provenance']['recording'] = original_recording
+                args['request_key'] = 'missing-null-change-provenance'
+                rejected = await session.call_tool('propose_workout', args)
+                assert rejected.isError and 'Changed field duration_seconds requires known provenance' in str(rejected.content)
+                assert 'changed to null also needs updated known provenance' in str(rejected.content)
+                assert (await call('list_workout_proposals', {'activity_id': 4101}))['total'] == 0
+                workout['blocks'][0]['efforts'][0]['provenance']['duration_seconds'] = {
+                    'source': 'inferred', 'text': 'Shared interval does not establish an individual duration.', 'note_ids': []}
+                args['request_key'] = 'repaired-shared-interval'
+                draft = await call('propose_workout', args)
+                retained = draft['workout']['blocks'][0]['efforts'][0]
+                assert retained['duration_seconds'] is None
+                assert retained['provenance']['recording'] == original_recording
+                assert retained['provenance']['duration_seconds']['source'] == 'inferred'
+                assert (await call('get_workout', {'activity_id': 4101}))['revision'] == 0
+                saved = await call('apply_proposal', {'proposal_id': draft['proposal_id']})
+                assert saved['revision'] == 1
     asyncio.run(run())

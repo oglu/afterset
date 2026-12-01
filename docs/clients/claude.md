@@ -61,3 +61,8 @@ No custom request headers are needed. Follow the
 [custom connector instructions](https://claude.com/docs/connectors/custom/add-unlisted).
 Verify the deployed connection by requesting data coverage and a sync from the
 client you intend to use.
+
+Updating the server and refreshing a connector does not update an installed skill
+or local plugin. Update each separately in its host. If a native skill is not
+available, the server can provide workflow guidance through `get_workflow_guide`.
+Verify the connection and skill availability in each client you use.

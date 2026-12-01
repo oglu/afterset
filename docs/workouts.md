@@ -38,6 +38,9 @@ document without changing the saved workout. Unknown legacy provenance stays
 unknown, and conflicting legacy values remain visible. Internal IDs let the
 assistant preserve unchanged efforts; ordinary replies use movement names and
 set numbers instead.
+When a converted effort is retained in an edited workout, its existing recording
+evidence remains attached. Changed fields receive their own evidence. A rejected
+draft can be repaired without changing the original recording.
 
 ## Version compatibility
 
@@ -96,3 +99,7 @@ the session note alone is not a structured workout. A draft must be shown for
 review before it can be approved and applied. Explicitly excluded whole recording intervals can reduce
 effective duration. Heart rate, calories and training load are not recalculated;
 those values are flagged for interpretation when an exclusion is present.
+
+If a technical diagnosis interrupts a workout review, the assistant can return to
+the same session and retain confirmed recording links. Technical identifiers shared
+for the diagnosis do not need to appear in later workout reviews or save receipts.

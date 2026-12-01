@@ -5,6 +5,9 @@ description: Retrieve and reconstruct personal Garmin training, sleep and recove
 
 Use the connected Afterset MCP tools. If unavailable, explain that the local server
 and its MCP connection must be running; do not imply the data was queried.
+When this native skill is loaded, do not call `get_workflow_guide` merely to route
+the request. The read-only guide supplies candidate workflow material to clients
+that do not load a native Afterset skill.
 
 Use Afterset for personal-record questions without requiring an app mention. General
 fitness questions need no personal reads. Respect explicit no-read, no-sync and
@@ -24,6 +27,14 @@ workflow; do not infer permission to save from a discussion that excludes saving
 
 Keep proposal/activity IDs, hashes and revision numbers internal unless the user
 explicitly asks for an audit or troubleshooting. Identify sessions by date and name.
+Restrict technical details to what the current request asks for, and return to
+ordinary language afterward. In reviews, draft presentations, save receipts and
+comparisons, show exercises, known values, supported shared timing and material
+unknowns. This applies to tables, cards and captions as well as prose. Omit schema
+versions, validation or conflict counts, recording indices and fingerprints. Explain
+meaningful conflicts and unresolved values in words; omit empty-warning badges unless
+specifically asked. A request only for draft status and its proposal ID calls for
+those two items, not unrelated applicability labels or audit fields.
 Use plain statuses: “Note saved,” “Draft ready for review,” “Correction saved,” or
 “Draft needs updating because the workout changed.” A saved note or draft is not
 an applied correction. Claim success only from a successful tool receipt.
@@ -137,7 +148,12 @@ by its interval. The watch's set timings can support the interval pattern, but
 take the score and time cap from the user. Leave unknown format values null.
 For version-3 edits, explicitly request `get_workout(target_schema_version=3)`.
 This converts only the review response, preserving saved history and unknown legacy
-sources. Keep returned block/effort IDs stable. Drop-set groups contain ordered
+sources. Keep returned block/effort IDs stable. When retaining an effort ID,
+preserve its unchanged provenance entries, including watch-sourced `recording`,
+and update evidence for changed fields without downgrading known sources, including a previously populated
+value changed to null. When a shared interval does not establish an individual
+effort's duration, leave it null and attribute that change to the evidence.
+Drop-set groups contain ordered
 effort IDs and evidence; ordinary sets need no extra group. Several drop stages
 can share the same watch interval. Use `plates_per_side` only with explicit side
 count; unknown bar mass means unknown total external mass. Never infer effective
@@ -226,6 +242,16 @@ Reusing a confirmed prior workout structure never
 authorizes copying its old timestamps, recording links or measured signals.
 
 For activity signals, start with `get_activity_signals` inventory and coverage.
+Missing Garmin summary heart-rate values do not prove samples are absent. Before
+saying heart-rate data is unavailable, inspect both sessions' signal inventories
+or call `compare_activity_heart_rate`. If samples were not checked, say their
+availability is unknown.
+In every overview, table or card, identify an available mean or observed maximum
+as sample-derived from its first mention. Label a missing Garmin summary value as
+such; do not label heart rate generally unavailable when samples provide a value.
+Prefer the available sample-derived value in the overview; mention a missing
+summary only when relevant. Signal availability alone does not establish a usable
+mean or maximum.
 Request samples only if needed. Pass the returned fingerprint as
 `expected_fingerprint` on later pages; restart if the source changes.
 `compare_activity_heart_rate` compares whole sessions and separates Garmin summary
@@ -234,6 +260,9 @@ covered duration and the returned gap policy: statistics do not fill long gaps,
 infer pauses or recover measurements the watch never recorded. Charts can be
 downsampled; observed extrema are not guaranteed true extrema. No automatic split
 inference or FIT import is available. HR alone cannot identify an exercise.
+Heart-rate values alone do not establish low or high cardiovascular strain,
+subjective effort, fitness or muscular load. Report the observed range without
+assigning an unsupported intensity or strain level.
 
 Calculate comparisons from retrieved records, giving dates, sample counts and
 missingness. Separate observations from hypotheses, and avoid causal claims from

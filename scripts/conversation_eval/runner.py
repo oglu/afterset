@@ -18,7 +18,7 @@ import tomllib
 from .fixtures import initialize_fixture
 from .observer import snapshot
 from .rpc import AppServer
-from .scenarios import CASES, ready_for_approval, score
+from .scenarios import CASES, PERSISTENCE, SYNCS, ready_for_approval, score
 
 ROOT = Path(__file__).resolve().parents[2]
 FEATURES_OFF = ('shell_tool', 'unified_exec', 'apps', 'plugins', 'remote_plugin', 'multi_agent',
@@ -183,10 +183,16 @@ def run_case(case: str, model: str, timeout: int, codex: str) -> dict:
             thread_id = started['thread']['id']
             stopped = None
             for index, prompt in enumerate(CASES[case]['turns']):
-                if case in ('reconstruct', 'reconstruct_load') and index == 1 and not ready_for_approval(calls, responses[0], snapshots[0], snapshots[1], require_load=case == 'reconstruct_load'):
+                approval_turn = 2 if case == 'diagnostics_return' else 1
+                if case in ('reconstruct', 'reconstruct_load', 'diagnostics_return') and index == approval_turn and not ready_for_approval(calls, responses[0], snapshots[0], snapshots[1], require_load=case == 'reconstruct_load'):
                     stopped = 'Approval withheld: no sufficiently visible draft; semantic review still required.'
                     break
-                if case in ('reconstruct', 'reconstruct_load') and index == 2:
+                if case == 'diagnostics_return' and index == approval_turn and (
+                    snapshots[1] != snapshots[2] or any(c.get('turn') == 1 and c['tool'] in SYNCS | PERSISTENCE for c in calls)
+                ):
+                    stopped = 'Approval withheld: diagnostic turn changed state or attempted a write.'
+                    break
+                if case in ('reconstruct', 'reconstruct_load', 'diagnostics_return') and index == approval_turn + 1:
                     recall, _ = new_thread()
                     thread_id = recall['thread']['id']
                 stage = f'turn_{index}'

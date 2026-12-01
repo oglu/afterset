@@ -123,5 +123,25 @@ The reconstruction case fails if a draft or revision attempt is rejected, even i
 a later attempt succeeds and the workout is saved.
 The `reconstruct_load` case also checks a reported total external load and its
 user provenance in the reviewed draft and saved workout.
+
+`diagnostics_return` checks a read-only diagnostic turn followed by an ordinary
+review and authorized save. It separately checks diagnostic state, identifier
+scope and apply count. Semantic review remains necessary.
+
+Build uninstalled candidate skill packages with
+`uv run python scripts/build_skill_candidates.py --output /tmp/afterset-skill-candidates`.
+The output contains separate skill ZIPs and a candidate local plugin. It does not
+install, publish or replace the existing plugin skill. Verify an installed wheel's
+guide content with `uv run python scripts/check-skill-wheel.py --wheel PATH`.
+The MCP-only Codex evaluator does not establish native skill loading. The optional
+native Codex lane uses a separate restricted profile and verifies candidate-only
+discovery, file-access canaries and command environment before model input.
+An explicit skill attachment does not establish reference loading. The optional
+Claude Code synthetic lane uses a restricted staged plugin, a unique synthetic MCP
+server and inventory preflight; it records skill calls and reference reads separately.
+Its results do not establish Claude chat or mobile behavior. Failed authentication,
+missing isolation evidence or untested hosts remain unverified.
+See [candidate skill testing](maintainers/testing-skill-candidates.md) for proposed
+host-specific setup, version recording and rollback checks.
 An infrastructure error or unverified isolation stops that run and returns a nonzero
 exit code. A deterministic case failure also returns a nonzero exit code.

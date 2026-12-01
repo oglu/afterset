@@ -10,6 +10,7 @@ from uuid import uuid4
 
 # Model-provider credentials are never needed in the synthetic MCP child.
 os.environ.pop('OPENAI_API_KEY', None)
+os.environ.pop('ANTHROPIC_API_KEY', None)
 root = Path(os.environ['AFTERSET_EVAL_ROOT']).resolve()
 if not (root / 'fixture.json').is_file() or not (root / 'training.db').is_file():
     raise RuntimeError('A prepared synthetic fixture is required')

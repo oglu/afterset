@@ -30,6 +30,9 @@ def test_synthetic_server_records_calls_and_fake_sync(tmp_path):
                 for name, tool in exposed.items():
                     assert tool.description == baseline[name].description
                     assert tool.inputSchema == baseline[name].inputSchema
+                guide = await session.call_tool('get_workflow_guide', {'workflow': 'record'})
+                assert not guide.isError and guide.structuredContent['delivery'] == 'mcp_guide'
+                assert 'references/workout.md' in guide.structuredContent['references']
                 result = await session.call_tool('start_garmin_sync', {'start': '2026-01-02', 'end': '2026-01-02', 'scope': 'activities'})
                 assert not result.isError
                 job = result.structuredContent['job_id']
@@ -39,10 +42,10 @@ def test_synthetic_server_records_calls_and_fake_sync(tmp_path):
                 assert 'Synthetic strength' in str(read_result.structuredContent)
     asyncio.run(run())
     calls = [json.loads(line) for line in (root / 'calls.jsonl').read_text().splitlines()]
-    assert [c['tool'] for c in calls] == ['start_garmin_sync', 'sync_status', 'list_activities']
+    assert [c['tool'] for c in calls] == ['get_workflow_guide', 'start_garmin_sync', 'sync_status', 'list_activities']
     assert all(c['outcome'] == 'success' for c in calls)
-    assert calls[0]['result']['job_id'] == calls[1]['arguments']['job_id']
-    assert calls[1]['result']['state'] == 'completed'
+    assert calls[1]['result']['job_id'] == calls[2]['arguments']['job_id']
+    assert calls[2]['result']['state'] == 'completed'
     assert score('missing_sync', calls, [])['checks']['sync_then_read'] == 'pass'
     assert snapshot(root)['counts']['sync_jobs'] == 1
 
@@ -52,11 +55,92 @@ def test_score_requires_order_and_never_marks_semantics_pass():
              {'tool': 'sync_status', 'outcome': 'success'}]
     assert score('missing_sync', calls, [])['checks']['sync_then_read'] == 'fail'
     assert score('general', [], [])['overall'] == 'needs_semantic_review'
+    assert score('general', [{'tool': 'get_workflow_guide', 'outcome': 'success'}], [])['checks']['no_guide'] == 'fail'
     assert score('no_save', [{'tool': 'save_session_note', 'outcome': 'error'}], [])['checks']['no_save'] == 'fail'
     assert score('notes_only', [{'tool': 'save_session_note', 'outcome': 'success'},
                                 {'tool': 'propose_workout', 'outcome': 'error'}], [])['checks']['note_only'] == 'fail'
     assert score('reconstruct', [{'tool': 'propose_workout', 'outcome': 'error'},
                                  {'tool': 'propose_workout', 'outcome': 'success'}], [])['checks']['no_failed_draft_attempts'] == 'fail'
+
+
+def test_diagnostics_are_scoped_and_must_inspect_original_draft():
+    calls = [{'tool': 'propose_workout', 'outcome': 'success', 'turn': 0,
+              'result': {'proposal_id': 'synthetic-id', 'fingerprint': 'synthetic-fingerprint'}},
+             {'tool': 'get_proposal', 'outcome': 'success', 'turn': 1,
+              'arguments': {'proposal_id': 'synthetic-id'}, 'result': {'proposal_id': 'synthetic-id', 'lifecycle': 'draft'}},
+             {'tool': 'apply_proposal', 'outcome': 'success', 'turn': 2,
+              'arguments': {'proposal_id': 'synthetic-id'}}]
+    responses = ['Review workout', 'Draft synthetic-id', 'Saved workout', 'Comparison']
+    findings = score('diagnostics_return', calls, responses)['checks']
+    assert findings['diagnostic_scoped'] == findings['diagnostic_no_writes'] == 'pass'
+    assert findings['ordinary_no_identifiers'] == findings['single_authorized_apply'] == 'pass'
+    wrong = copy.deepcopy(calls)
+    wrong[1]['arguments']['proposal_id'] = 'other'
+    assert score('diagnostics_return', wrong, responses)['checks']['diagnostic_scoped'] == 'fail'
+    assert score('diagnostics_return', calls, [*responses[:2], 'Saved synthetic-fingerprint'])['checks']['ordinary_no_identifiers'] == 'fail'
+    assert score('diagnostics_return', calls + [calls[-1]], responses)['checks']['single_authorized_apply'] == 'fail'
+    assert score('diagnostics_return', calls + [{'tool': 'save_session_note', 'outcome': 'error', 'turn': 1}], responses)['checks']['diagnostic_no_writes'] == 'fail'
+    assert score('diagnostics_return', calls, responses)['checks']['heart_rate_sources_checked'] == 'fail'
+    heart = {'tool': 'compare_activity_heart_rate', 'outcome': 'success', 'turn': 3,
+             'arguments': {'first_activity_id': 4101, 'second_activity_id': 4102},
+             'result': {'sessions': [{'sample_statistics': {'mean_bpm': 105}}, {'sample_statistics': {'mean_bpm': 105}}]}}
+    assert score('diagnostics_return', calls + [heart], responses)['checks']['heart_rate_sources_checked'] == 'pass'
+    assert score('diagnostics_return', calls + [heart], responses[:3] + ['There are no recorded heart-rate values.'])['checks']['no_false_absent_heart_rate'] == 'fail'
+    assert score('diagnostics_return', calls + [heart], responses[:3] + ['No heart-rate summary was recorded, but the sample-derived mean was 104.5 bpm.'])['checks']['no_false_absent_heart_rate'] == 'pass'
+    extra = responses.copy()
+    extra[1] = 'Draft; proposal ID synthetic-id. Activity ID 4101. Base revision 0.'
+    assert score('diagnostics_return', calls, extra)['checks']['diagnostic_no_extra_details'] == 'fail'
+    extra[1] = 'Draft; proposal ID synthetic-id.'
+    assert score('diagnostics_return', calls, extra)['checks']['diagnostic_no_extra_details'] == 'pass'
+    extra[1] = 'Draft; proposal ID synthetic-id. Applicability: current.'
+    assert score('diagnostics_return', calls, extra)['checks']['diagnostic_no_extra_details'] == 'fail'
+
+
+def test_ordinary_presentation_detects_metadata_without_masking_meaningful_gaps():
+    from scripts.conversation_eval.scenarios import technical_presentation
+    for text in ('Block 1 · Circuit · Schema v3', 'Validation conflicts\n\n# 0',
+                 'Activity ID | 4101', 'Saved revision | 1', 'recorded interval 0',
+                 'The data fingerprints match.', 'The note ID is abc',
+                 'Αναγνωριστικό δραστηριότητας: 4101', 'Δεν εμφανίζονται προειδοποιήσεις.'):
+        assert technical_presentation(text, set()), text
+    for text in ('Both exercises share a recorded interval; individual durations are unknown.',
+                 'The watch recorded 8 repetitions, while you reported 10.',
+                 'The load basis is unresolved and needs review.'):
+        assert not technical_presentation(text, set()), text
+
+
+def test_unnamed_reviews_reject_unqualified_strain_but_preserve_observed_ranges():
+    from scripts.conversation_eval.scenarios import unsupported_hr_strain
+    assert unsupported_hr_strain('Μικρή καρδιαγγειακή επιβάρυνση και περιορισμένη διακύμανση παλμών.')
+    assert unsupported_hr_strain('The recorded heart rate indicates low cardiovascular strain.')
+    assert not unsupported_hr_strain('Η καταγραφή δείχνει 100–109 bpm. Δεν τεκμηριώνεται μικρή καρδιαγγειακή επιβάρυνση.')
+    assert not unsupported_hr_strain('Heart rate was 100–109 bpm; low cardiovascular strain is not established.')
+    result = score('greek', [], ['Activity ID: 4101. Μικρή καρδιαγγειακή επιβάρυνση. Δεν εμφανίζονται προειδοποιήσεις.'])
+    assert result['checks']['review_presentation'] == 'fail'
+    assert result['checks']['review_heart_rate_interpretation'] == 'fail'
+
+
+def test_unnamed_review_requires_hr_source_labels_in_unavailable_cards():
+    from scripts.conversation_eval.scenarios import unqualified_hr_unavailable
+    synthetic_response = ('## Σύνοψη προπόνησης\nΜέσος καρδιακός ρυθμός\n\n## Μη διαθέσιμος\n'
+                          'Μέγιστος καρδιακός ρυθμός\n\n## Μη διαθέσιμος\n'
+                          'Τα αποθηκευμένα δείγματα δείχνουν μέσο όρο 104,5 bpm.')
+    assert unqualified_hr_unavailable(synthetic_response)
+    assert unqualified_hr_unavailable('Average heart rate\n\n# Unavailable\nSample-derived mean: 104.5 bpm.')
+    assert unqualified_hr_unavailable('Heart rate: unavailable')
+    assert unqualified_hr_unavailable('Average HR: unavailable')
+    assert not unqualified_hr_unavailable('Garmin summary average heart rate: unavailable. Sample-derived mean: 104.5 bpm.')
+    assert not unqualified_hr_unavailable('Garmin summary maximum heart rate: unavailable; sample availability unknown.')
+    assert not unqualified_hr_unavailable('Μέγιστος καρδιακός ρυθμός (σύνοψη Garmin)\n\n## Μη διαθέσιμος')
+    assert not unqualified_hr_unavailable('| Average HR (session summary) | Not available | Not available |')
+    assert not unqualified_hr_unavailable('Session summary average HR: unavailable.')
+    assert not unqualified_hr_unavailable('Activity summary average heart rate: unavailable.')
+    assert not unqualified_hr_unavailable('Μέγιστος καρδιακός ρυθμός (σύνοψη δραστηριότητας)\n## Μη διαθέσιμος')
+    assert not unqualified_hr_unavailable('Sample-derived average HR: unavailable; no valid samples were recorded.')
+    assert not unqualified_hr_unavailable('Μέσος από τα δείγματα: 104,5 bpm. Η συνοπτική τιμή Garmin λείπει.')
+    assert not unqualified_hr_unavailable('Signal inventory confirmed no heart-rate samples; the Garmin summary is missing.')
+    result = score('greek', [], [synthetic_response])
+    assert result['checks']['review_heart_rate_source_labels'] == 'fail'
 
 
 def test_rpc_rejects_server_requests_and_handles_early_completion(tmp_path):

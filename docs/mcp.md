@@ -15,6 +15,7 @@ Binding beyond loopback requires one authentication mode and a public endpoint U
 | Tool | Purpose |
 | --- | --- |
 | `data_coverage` | Date bounds, counts and available detail coverage |
+| `get_workflow_guide` | Read maintained workflow guidance without accessing personal records |
 | `training_summary` | Up to 31 days of effective workouts, notes and daily sleep/HRV in one call |
 | `list_activities` | Date/type filters and paginated summaries |
 | `get_activity` | Compact effective workout, notes and summary; opt into raw/history/proposals |
@@ -83,6 +84,11 @@ same proposal twice does not create duplicate revisions. The tools never write
 corrections back to Garmin. Review/authorization is handled by the client workflow;
 any client that directly invokes an apply tool can commit its proposal.
 
+If a native Afterset skill is unavailable, `get_workflow_guide` can provide the
+matching review, record or troubleshoot instructions from the installed server.
+It reads no personal records and does not sync. It is a fallback for guidance,
+not evidence that a native skill was installed or loaded.
+
 ## Resuming a correction
 
 The assistant identifies sessions by date and name. Proposal IDs, activity IDs,
@@ -90,6 +96,20 @@ hashes and revision numbers are internal coordination details, shown only when y
 ask for an audit or troubleshooting. “Note saved,” “Draft ready for review” and
 “Correction saved” describe different outcomes. A draft does not change your
 effective workout until you approve it and the apply tool succeeds.
+
+Ordinary workout reviews and receipts present the exercises, known values and
+material unknowns rather than schema labels, validation counts or recording indices.
+They explain meaningful conflicts in plain language. A diagnostic request for a
+draft's status and proposal ID does not require unrelated audit details; later
+workout replies return to ordinary language. Full tool results remain available
+for an explicitly requested audit.
+
+Heart-rate values describe the recorded signal. On their own, they do not establish
+low or high cardiovascular strain, subjective effort, fitness or muscular load.
+Garmin summary values and sample-derived statistics are separate sources. A missing
+summary average or maximum does not mean samples are absent. In an overview, an
+available sample-derived value should be labelled as such from its first mention;
+if samples have not been checked, their availability remains unknown.
 
 Rejected draft requests return bounded validation feedback. Repair the indicated
 fields and submit a new request with a new request key. A saved note is not a
@@ -149,6 +169,10 @@ identify individual station timing or heart rate.
 
 Use `get_workout(target_schema_version=3)` for an explicit converted review
 document before editing a version-2 session. Saved history does not change.
+When an edit retains an effort's ID, it also retains existing provenance such as
+the watch-sourced recording evidence. Updated fields need their own evidence.
+If that provenance is omitted, the draft is rejected with a repair hint; no draft
+is created by that request.
 `revise_workout_proposal` replaces one identified effort or block, with the
 expected draft fingerprint and a new evidence note. Changes need updated
 provenance. The operation creates a successor draft and supersedes the old one

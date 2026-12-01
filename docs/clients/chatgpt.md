@@ -48,3 +48,9 @@ The desktop host launches the stdio process on demand. Model requests include
 the tool results.
 Verify the connection by checking the returned coverage before requesting a sync
 or saving workout corrections.
+
+After updating the server, refresh the custom connection's tool metadata and start
+a new chat. This server update does not update an installed native skill; update
+that separately through its host. If no native skill is available, the server can
+provide its workflow guidance through `get_workflow_guide`. Availability varies by
+chat mode and device, so verify each surface you intend to use.

@@ -3,6 +3,15 @@
 This file lists notable changes in each release. Versions match the
 `ghcr.io/oglu/afterset` image tags.
 
+## 0.5.1 — workflow routing and release metadata
+
+- Add review, recording and troubleshooting workflow guides, available through
+  MCP when a native skill is unavailable.
+- Improve workout presentation, heart-rate source labels and provenance feedback.
+- Add candidate skill packages and synthetic checks for native skill routing.
+- Align package and plugin versions for publication. The v0.5.0 publication
+  failed before producing artifacts because its source still declared 0.4.2.
+
 ## 0.4.2 — connector-safe workout validation
 
 - Let nested workout and replacement objects reach Afterset's strict validator,
